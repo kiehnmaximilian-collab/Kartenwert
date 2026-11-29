@@ -43,7 +43,7 @@ async function home() {
   document.getElementById("title").textContent = "Kartenwert";
   const list = await db.all().catch(() => []);
   app.innerHTML = `
-    <div class="box">
+    <div class="box hero">
       <h2>Karte bewerten</h2>
       <p class="sub">Fotografiere Vorder- und Rückseite. Die App misst Kanten, Ecken und Zentrierung, liest den Set-Code und stellt dir ein paar Fragen. Alles passiert auf deinem Handy, ohne Konto und ohne Kosten.</p>
       <details><summary>So werden die Fotos gut</summary><ul class="tips sub">
@@ -60,7 +60,7 @@ async function home() {
         <div class="hist" data-id="${esc(r.id)}">
           <img src="${esc(r.thumbFront || "")}" alt="">
           <div class="t"><b>${esc(r.name || "Unbekannte Karte")}</b>
-            <span class="sub"><span class="tag">${esc(r.condition)}</span>${esc(r.setCode || "")} · ${esc(new Date(r.time).toLocaleDateString("de-DE"))}</span></div>
+            <span class="sub"><span class="tag" data-c="${esc(r.condition)}">${esc(r.condition)}</span>${esc(r.setCode || "")} · ${esc(new Date(r.time).toLocaleDateString("de-DE"))}</span></div>
           <div class="price">${eur(r.price)}</div>
         </div>`).join("") : `<p class="sub">Noch keine Karten bewertet.</p>`}
     </div>`;
@@ -423,9 +423,9 @@ function result(r) {
     r.grade = g;
     const links = cardmarketLinks({ ...r.card, condition: g.condition });
     app.querySelector("#res").innerHTML = `
-      <h2>Zustand: <span class="cond">${g.condition}</span> ${esc(COND[g.condition])}</h2>
-      <ul class="reasons">${g.reasons.map(x => `<li>${x.cond ? `<span class="tag">${x.cond}</span>` : ""}${esc(x.why)}</li>`).join("")}</ul>
-      <h2 style="margin-top:18px">Preis</h2>
+      <h2 class="grade">Zustand <span class="cond" data-c="${g.condition}">${g.condition}</span> <span>${esc(COND[g.condition])}</span></h2>
+      <ul class="reasons">${g.reasons.map(x => `<li>${x.cond ? `<span class="tag" data-c="${x.cond}">${x.cond}</span>` : ""}${esc(x.why)}</li>`).join("")}</ul>
+      <h2 class="gap">Preis</h2>
       <p class="sub">Öffnet Cardmarket mit Filter: ${esc(LANGS[r.card.language] || "")}, ${esc(COND[g.condition])} oder besser, Verkäufer aus Deutschland${r.card.firstEd ? ", 1. Auflage" : ""}. Das günstigste Angebot steht oben.</p>
       ${links.product && r.card.name ? `<a class="btn wide" href="${esc(links.product)}" target="_blank" rel="noopener">Angebote dieser Auflage</a>` : ""}
       ${r.card.name ? `<a class="btn sec wide" href="${esc(links.versions)}" target="_blank" rel="noopener">Alle Auflagen der Karte</a>
@@ -471,10 +471,10 @@ function detail(rec) {
   app.innerHTML = `
     <div class="box">
       <div class="pair"><img src="${esc(rec.thumbFront)}" alt="Vorderseite"><img src="${esc(rec.thumbBack)}" alt="Rückseite"></div>
-      <h2 style="margin-top:12px">${esc(rec.name)}</h2>
+      <h2 class="gap">${esc(rec.name)}</h2>
       <p class="sub">${esc(rec.setCode)} · ${esc(rec.setName)} · ${esc(rec.rarity)} · ${esc(LANGS[rec.language] || rec.language)}${rec.firstEd ? " · 1. Auflage" : ""}</p>
-      <h2>Zustand: <span class="cond">${esc(rec.condition)}</span> ${esc(COND[rec.condition])}</h2>
-      <ul class="reasons">${(rec.reasons || []).map(x => `<li>${x.cond ? `<span class="tag">${esc(x.cond)}</span>` : ""}${esc(x.why)}</li>`).join("")}</ul>
+      <h2 class="grade">Zustand <span class="cond" data-c="${esc(rec.condition)}">${esc(rec.condition)}</span> <span>${esc(COND[rec.condition])}</span></h2>
+      <ul class="reasons">${(rec.reasons || []).map(x => `<li>${x.cond ? `<span class="tag" data-c="${esc(x.cond)}">${esc(x.cond)}</span>` : ""}${esc(x.why)}</li>`).join("")}</ul>
       ${rec.name ? `<a class="btn wide" href="${esc(links.product)}" target="_blank" rel="noopener">Angebote dieser Auflage</a>
       <a class="btn sec wide" href="${esc(links.versions)}" target="_blank" rel="noopener">Alle Auflagen der Karte</a>` : ""}
       <label class="f">Günstigster Preis (€)</label>
