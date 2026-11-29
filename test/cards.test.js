@@ -95,3 +95,9 @@ test("passcode with one misread digit is found", async () => {
   const r = await lookupByIdFuzzy(["14200271", "41470027"], get);
   assert.equal(r.passcode, "41420027");
 });
+
+test("calibration cards from Max", () => {
+  assert.equal(grade({ whitening: W({ links: 0.111, ul: 0.644, ol: 0.36, or: 0.07, ur: 0.15 }) }, clean).condition, "GD");   // Chaos-Magier
+  assert.equal(grade({ whitening: W({ rechts: 0.097, or: 0.583, ol: 0.27, ul: 0.22, ur: 0.16 }) }, clean).condition, "GD");  // Feierliches Urteil
+  assert.equal(grade({ whitening: W({ unten: 0.006, ur: 0.822, ol: 0.15 }) }, clean).condition, "PO");                       // Riesen-Trunade
+});
