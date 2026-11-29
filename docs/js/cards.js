@@ -153,7 +153,7 @@ export function localCode(enCode, region) {
 }
 
 // Characters the text recognition mixes up cost less to swap.
-const SIMILAR = ["0ODQUC", "1IL7T", "2Z", "5S", "8B3S", "6G", "9G"];
+const SIMILAR = ["0ODQUC", "1IL7T", "2Z", "5S", "8B3S", "6G", "9G", "EF"];
 const subCost = (x, y) => x === y ? 0 : SIMILAR.some(g => g.includes(x) && g.includes(y)) ? 0.3 : 1;
 
 function lev(a, b) {
@@ -178,8 +178,10 @@ export function bestPrinting(sets, texts) {
     let best = null;
     for (const region of REGIONS) {
       const cand = e[1] + region + e[2];
+      // German cards first; one-letter regions only exist on the oldest sets
+      const pen = region === "DE" ? 0 : region.length === 1 ? 1.5 : 1;
       for (const t of ts) {
-        const dist = lev(t, cand);
+        const dist = lev(t, cand) + pen;
         if (!best || dist < best.dist) best = { set: s, region, code: `${e[1]}-${region}${e[2]}`, dist };
       }
     }

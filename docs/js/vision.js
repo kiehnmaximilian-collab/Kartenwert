@@ -285,9 +285,14 @@ function edgeSupport(src, quad) {
 export function detectCard(src) {
   const byEdge = detectByEdges(src);
   const byColour = detectByColour(src);
-  if (!byEdge) return byColour;
-  if (!byColour) return byEdge.quad;
-  return edgeSupport(src, byColour) >= byEdge.score - 0.05 ? byColour : byEdge.quad;
+  const cardShaped = q => {
+    const w = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2, h = (dist(q[0], q[3]) + dist(q[1], q[2])) / 2;
+    return Math.abs(Math.max(w, h) / Math.min(w, h) - CARD_RATIO) / CARD_RATIO < 0.15;
+  };
+  const colour = byColour && cardShaped(byColour) ? byColour : null;
+  if (!byEdge) return colour || byColour;
+  if (!colour) return byEdge.quad;
+  return edgeSupport(src, colour) >= byEdge.score - 0.05 ? colour : byEdge.quad;
 }
 
 // Card photographed sideways: rotate the corner order so the card is upright.
@@ -398,7 +403,7 @@ function edgeDist(cx, cy, cw, ch) {
 export const BACK_WEAR = { minL: 190, delta: 30, sat: 0.16, skip: EDGE_SKIP };
 // On the dark front border a light rim right at the cut is already wear,
 // so the front is measured from slightly outside the outline.
-export const FRONT_WEAR = { minL: 150, delta: 60, sat: 0.25, skip: -0.006 };
+export const FRONT_WEAR = { minL: 150, delta: 60, sat: 0.25, skip: -0.006, sticker: true };
 export function whitening(back, margin = MARGIN, opts = BACK_WEAR) {
   const { width: W, height: Hh, data: d } = back;
   const cw = W / (1 + 2 * margin), ch = Hh / (1 + 2 * margin);     // card size in px
@@ -444,6 +449,23 @@ export function whitening(back, margin = MARGIN, opts = BACK_WEAR) {
   bandL.sort((a, b) => a - b);
   const borderL = bandL.length ? bandL[Math.floor(bandL.length * 0.3)] : 0;
   const whiteL = opts === BACK_WEAR ? Math.max(minL, opts.minL, borderL + opts.delta) : Math.max(opts.minL, borderL + opts.delta);
+  // average colour 1.5 % of the card width outside the outline, in the
+  // direction away from the card (from the corner's arc centre near corners)
+  const R = CORNER_RADIUS * cw, off = 0.015 * cw;
+  const outsideColour = (cx, cy) => {
+    let ox, oy;
+    const ax = cx < R ? cx - R : cx > cw - R ? cx - (cw - R) : 0, ay = cy < R ? cy - R : cy > ch - R ? cy - (ch - R) : 0;
+    if (ax && ay) { const l = Math.hypot(ax, ay) || 1; const ccx = cx - ax, ccy = cy - ay; ox = ccx + ax / l * (R + off); oy = ccy + ay / l * (R + off); }
+    else {
+      const dl = cx, dr = cw - cx, dt = cy, db = ch - cy, m = Math.min(dl, dr, dt, db);
+      ox = m === dl ? -off : m === dr ? cw + off : cx; oy = m === dt ? -off : m === db ? ch + off : cy;
+    }
+    const X = Math.round(ox + mx), Y = Math.round(oy + my);
+    if (X < 1 || Y < 1 || X >= W - 1 || Y >= Hh - 1) return null;
+    const c = [0, 0, 0];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const i = ((Y + dy) * W + X + dx) * 4; c[0] += d[i]; c[1] += d[i + 1]; c[2] += d[i + 2]; }
+    return c.map(v => v / 9);
+  };
   const zones = { oben: 0, unten: 0, links: 0, rechts: 0, ol: 0, or: 0, ul: 0, ur: 0 };
   const missing = { ...zones }, missSpots = [];
   const totals = { ...zones };
@@ -453,6 +475,8 @@ export function whitening(back, margin = MARGIN, opts = BACK_WEAR) {
     const dl = cx, dr = cw - cx, dt = cy, db = ch - cy;
     const dmin = Math.min(dl, dr, dt, db);
     const de = edgeDist(cx, cy, cw, ch);           // to the rounded outline
+    // front: the silver security sticker bottom right is not wear
+    if (opts.sticker && cx > 0.86 * cw && cy > 0.93 * ch) continue;
     if (de > band || de < skip) continue;
     let zone;
     const nearL = dl < cor, nearR = dr < cor, nearT = dt < cor, nearB = db < cor;
@@ -463,9 +487,13 @@ export function whitening(back, margin = MARGIN, opts = BACK_WEAR) {
     const i = (y * W + x) * 4;
     const r = d[i], g = d[i + 1], b = d[i + 2];
     const L = lum(d, i), sat = Math.max(r, g, b) - Math.min(r, g, b);
-    const likeTable = bg && Math.hypot(r - bg[0], g - bg[1], b - bg[2]) < 45;
+    // what lies just outside the card right here (the table can change
+    // colour around the card: laptop, desk, reflections)
+    const out = outsideColour(cx, cy);
+    const tbl = out || bg;
+    const likeTable = tbl && Math.hypot(r - tbl[0], g - tbl[1], b - tbl[2]) < 45;
     // table colour clearly inside the outline: a piece of the card is missing
-    if (de >= 0.006 * cw && de <= MISSING_BAND * cw && bg && Math.hypot(r - bg[0], g - bg[1], b - bg[2]) < 30) {
+    if (de >= 0.006 * cw && de <= MISSING_BAND * cw && tbl && Math.hypot(r - tbl[0], g - tbl[1], b - tbl[2]) < 30) {
       missing[zone]++; missSpots.push(x, y);
     }
     if (L >= whiteL && sat < opts.sat * Math.max(r, g, b) && !likeTable) { zones[zone]++; spots.push(x, y); }
@@ -477,7 +505,7 @@ export function whitening(back, margin = MARGIN, opts = BACK_WEAR) {
   const corners = ["ol", "or", "ul", "ur"].filter(k => frac[k] > 0.004).length;
   const miss = {};
   for (const k in missing) miss[k] = totals[k] ? missing[k] / totals[k] : 0;
-  return { frac, edgeFrac, corners, spots, miss, missSpots, refL, brightBorder: refL > 120 };
+  return { frac, edgeFrac, corners, spots, miss, missSpots, refL, brightBorder: refL > 140 };
 }
 
 // Left/right centring on the front: the artwork box gives strong vertical
