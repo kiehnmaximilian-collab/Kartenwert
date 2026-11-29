@@ -379,6 +379,18 @@ export const EDGE_BAND = 0.02;
 export const CORNER = 0.07;
 export const EDGE_SKIP = 0.01;
 
+// Distance from a point inside the card to its outline. Card corners are
+// rounded (about 2 mm on 59 mm), so near a corner measure to the arc; with
+// square corners the bright cut edge along the curve would count as wear.
+export const CORNER_RADIUS = 0.034;
+function edgeDist(cx, cy, cw, ch) {
+  const R = CORNER_RADIUS * cw;
+  const ax = cx < R ? R - cx : cx > cw - R ? cx - (cw - R) : 0;
+  const ay = cy < R ? R - cy : cy > ch - R ? cy - (ch - R) : 0;
+  if (ax > 0 && ay > 0) return R - Math.hypot(ax, ay);
+  return Math.min(cx, cw - cx, cy, ch - cy);
+}
+
 export function whitening(back, margin = MARGIN) {
   const { width: W, height: Hh, data: d } = back;
   const cw = W / (1 + 2 * margin), ch = Hh / (1 + 2 * margin);     // card size in px
@@ -408,7 +420,7 @@ export function whitening(back, margin = MARGIN) {
   // few pixels: skip the outermost 1 %
   const skip = EDGE_SKIP * cw;
   const inBand = (x, y) => {
-    const cx = x - mx, cy = y - my, dm = Math.min(cx, cw - cx, cy, ch - cy);
+    const cx = x - mx, cy = y - my, dm = edgeDist(cx, cy, cw, ch);
     return dm <= band && dm >= -tol;
   };
   // brightness of the intact border itself (lower part of the band's
@@ -431,7 +443,8 @@ export function whitening(back, margin = MARGIN) {
     const cx = x - mx, cy = y - my;                 // position relative to the card
     const dl = cx, dr = cw - cx, dt = cy, db = ch - cy;
     const dmin = Math.min(dl, dr, dt, db);
-    if (dmin > band || dmin < skip) continue;
+    const de = edgeDist(cx, cy, cw, ch);           // to the rounded outline
+    if (de > band || de < skip) continue;
     let zone;
     const nearL = dl < cor, nearR = dr < cor, nearT = dt < cor, nearB = db < cor;
     if (nearT && nearL) zone = "ol"; else if (nearT && nearR) zone = "or";
@@ -514,6 +527,9 @@ export function stretchGray(img, scale = 3) {
 // channel (black print is dark in all of them, the orange / green / purple
 // card background is bright in at least one), a light blur against JPEG
 // noise, then Otsu's threshold. Adds a white border.
+// inkBias: number = global Otsu threshold leaning that much towards ink;
+// {local: k} = compare each pixel with its surroundings (shiny foil, uneven
+// light): ink if darker than (1 - k) x the local average.
 export function forOcr(img, textH = 48, inkBias = 0.15) {
   const { width: w, height: h, data: d } = img;
   const v = new Float32Array(w * h);
@@ -539,9 +555,18 @@ export function forOcr(img, textH = 48, inkBias = 0.15) {
     if (between > best) { best = between; thr = t; mDark = mB; mLight = mF; }
   }
   // lean towards ink: thin print breaks apart at the plain Otsu threshold
-  thr += inkBias * (mLight - mDark);
+  if (typeof inkBias === "number") thr += inkBias * (mLight - mDark);
   const ink = new Uint8Array(w * h);
-  for (let p = 0; p < w * h; p++) ink[p] = bl[p] > thr ? 0 : 1;
+  if (typeof inkBias === "object") {
+    const I = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += bl[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + row; } }
+    const r = Math.max(4, Math.round(textH * 0.8)), k = inkBias.local;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1), y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+      const mean = (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+      ink[y * w + x] = bl[y * w + x] < mean * (1 - k) ? 1 : 0;
+    }
+  } else for (let p = 0; p < w * h; p++) ink[p] = bl[p] > thr ? 0 : 1;
   const keep = textOnly(ink, w, h, textH);
   if (!keep) return null;
   const [kx0, ky0, kx1, ky1, mask] = keep;

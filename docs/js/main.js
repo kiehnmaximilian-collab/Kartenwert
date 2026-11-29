@@ -1,5 +1,5 @@
 import { detectCard, detectInFrame, refine, crop, warp, rotate180, whitening, centering, sharpness, forOcr, warpRegion, stretchGray, cropCard, makeImage } from "./vision.js";
-import { parseSetCode, languageOf, lookupFuzzy, cardmarketLinks, parsePasscode, lookupById, bestPrinting, localCode } from "./cards.js";
+import { parseSetCode, languageOf, lookupFuzzy, cardmarketLinks, parsePasscode, lookupByIdFuzzy, bestPrinting, localCode } from "./cards.js";
 import { grade, QUESTIONS } from "./grade.js";
 import * as db from "./store.js";
 
@@ -176,7 +176,7 @@ async function ocrWorker() {
 // Tries the card upside down too.
 async function readCode(src, quad) {
   const w = await ocrWorker();
-  const out = { code: "", flipped: false, passcode: "", texts: [] };
+  const out = { code: "", flipped: false, passcode: "", passcodes: [], texts: [] };
   const run = async (q, region, bias) => {
     let img;
     if (bias === null) {      // the plain way: small straightened card, enlarged grey crop
@@ -187,12 +187,12 @@ async function readCode(src, quad) {
   };
   for (const [q, flipped] of [[quad, false], [[quad[2], quad[3], quad[0], quad[1]], true]]) {
     await w.setParameters({ tessedit_char_whitelist: "0123456789", tessedit_pageseg_mode: "7" });
-    for (const bias of [0.3, 0.15, 0.45]) {
+    for (const bias of [0.3, 0.15, 0.45, { local: 0.08 }]) {
       const pc = parsePasscode(await run(q, bias === 0.15 ? [-0.02, 0.94, 0.3, 1.01] : [-0.02, 0.94, 0.42, 1.01], bias));
-      if (pc) { out.passcode = pc; break; }
+      if (pc && !out.passcodes.includes(pc)) out.passcodes.push(pc);
     }
     await w.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-", tessedit_pageseg_mode: "7" });
-    for (const [region, biases] of [[[0.5, 0.69, 0.97, 0.79], [0, 0.15]], [[0.55, 0.705, 0.97, 0.755], [0, 0.15]], [[0.55, 0.712, 0.96, 0.772], [null]]]) {
+    for (const [region, biases] of [[[0.5, 0.70, 0.97, 0.76], [{ local: 0.06 }, { local: 0.1 }, 0]], [[0.55, 0.705, 0.97, 0.755], [{ local: 0.08 }, 0.15]], [[0.55, 0.712, 0.96, 0.772], [null]]]) {
       for (const bias of biases) {
         const text = await run(q, region, bias);
         out.texts.push(text);
@@ -203,6 +203,7 @@ async function readCode(src, quad) {
     for (const t of out.texts) { const c = parseSetCode(t); if (c) votes[c] = (votes[c] || 0) + 1; }
     out.codes = Object.keys(votes).sort((a, b) => votes[b] - votes[a]);
     out.code = out.codes[0] || "";
+    out.passcode = out.passcodes[0] || "";
     if (out.passcode || out.code) {
       out.flipped = flipped;
       // "1. Auflage" / "1st Edition" left under the artwork
@@ -213,7 +214,7 @@ async function readCode(src, quad) {
       out.firstEd = /auf|lage|edit|1st/i.test(ed);
       return out;
     }
-    out.texts = [];
+    out.texts = []; out.passcodes = [];
   }
   return out;
 }
@@ -239,7 +240,9 @@ async function analyze(job) {
   let done = false;
   if (ocr.passcode) {
     await step("Suche die Karte in der Kartendatenbank…");
-    const info = await lookupById(ocr.passcode).catch(() => null);
+    // several readings of the number: the first one the database knows wins
+    const hitId = await lookupByIdFuzzy(ocr.passcodes && ocr.passcodes.length ? ocr.passcodes : [ocr.passcode]).catch(() => null);
+    const info = hitId && hitId.info;
     if (info) {
       Object.assign(card, { name: info.name, image: info.image });
       const bp = bestPrinting(info.sets, ocr.texts);

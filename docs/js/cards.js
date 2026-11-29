@@ -14,8 +14,10 @@ export function parseSetCode(text) {
     // split the part after the dash into region letters + number
     const tail = m[2], r = tail.match(/^([A-Z]{0,2})([A-Z0-9]{2,4})$/);
     if (!r) continue;
-    const num = r[2].split("").map(c => FIX_DIGITS[c] || c).join("");
-    if (!/^\d{2,4}$/.test(num)) continue;
+    let num = r[2].split("").map(c => FIX_DIGITS[c] || c).join("");
+    // card numbers have 3 digits; a 4th is usually a doubled "0"/"O"
+    if (num.length === 4) num = num.slice(1);
+    if (!/^\d{3}$/.test(num)) continue;
     const code = `${m[1]}-${fixRegion(r[1])}${num}`;
     if (CODE.test(code)) return code;
   }
@@ -102,7 +104,7 @@ export function cardmarketLinks(card) {
 }
 
 // Digits the text recognition likes to confuse.
-const LOOKALIKE = { 0: "689", 6: "058", 8: "0369", 9: "08", 5: "836", 3: "85", 1: "7", 7: "1", 2: "7" };
+const LOOKALIKE = { 0: "689", 6: "058", 8: "0369", 9: "08", 5: "836", 3: "85", 1: "74", 7: "12", 2: "7", 4: "1" };
 
 // Like lookup(), but if the code is unknown, also tries codes with one
 // commonly misread digit changed. Returns {info, code} or null.
@@ -189,4 +191,22 @@ export function bestPrinting(sets, texts) {
   const rival = scored.find(x => x.set.code !== top.set.code);
   if (rival && rival.dist - top.dist < 0.5) return null;
   return top;
+}
+
+// Several readings of the 8-digit number: try each as read, then with one
+// commonly confused digit changed. Returns {info, passcode} or null.
+export async function lookupByIdFuzzy(cands, get = fetch, maxTries = 24) {
+  let tries = 0;
+  for (const c of cands) {
+    if (++tries > maxTries) return null;
+    const info = await lookupById(c, get).catch(() => null);
+    if (info) return { info, passcode: c };
+  }
+  for (const c of cands) for (let i = 0; i < c.length; i++) for (const alt of LOOKALIKE[c[i]] || "") {
+    if (++tries > maxTries) return null;
+    const pc = c.slice(0, i) + alt + c.slice(i + 1);
+    const info = await lookupById(pc, get).catch(() => null);
+    if (info) return { info, passcode: pc };
+  }
+  return null;
 }

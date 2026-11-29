@@ -88,3 +88,10 @@ test("passcode followed by edition text", () => {
   assert.equal(parsePasscode("803445691\n"), "80344569");
   assert.equal(parsePasscode("80344569 1"), "80344569");
 });
+
+test("passcode with one misread digit is found", async () => {
+  const { lookupByIdFuzzy } = await import("../docs/js/cards.js");
+  const get = async url => ({ ok: true, json: async () => url.endsWith("id=41420027") ? { data: [{ name: "Solemn Judgment", card_sets: [] }] } : { error: "x" } });
+  const r = await lookupByIdFuzzy(["14200271", "41470027"], get);
+  assert.equal(r.passcode, "41420027");
+});
