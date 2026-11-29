@@ -401,10 +401,27 @@ export function whitening(back, margin = MARGIN) {
     const i = (y * W + x) * 4; bgR.push(d[i]); bgG.push(d[i + 1]); bgB.push(d[i + 2]);
   }
   const bg = bgR.length ? [median(bgR), median(bgG), median(bgB)] : null;
+  const tol = 0.6 * margin * cw;   // look a bit outside the detected outline too
+  const inBand = (x, y) => {
+    const cx = x - mx, cy = y - my, dm = Math.min(cx, cw - cx, cy, ch - cy);
+    return dm <= band && dm >= -tol;
+  };
+  // brightness of the intact border itself (lower part of the band's
+  // distribution): with warm light the orange-brown edge of the back looks
+  // light, so "white" must be clearly brighter than that and nearly grey
+  const bandL = [];
+  for (let y = 0; y < Hh; y += 2) for (let x = 0; x < W; x += 2) {
+    if (!inBand(x, y)) continue;
+    const i = (y * W + x) * 4;
+    if (bg && Math.hypot(d[i] - bg[0], d[i + 1] - bg[1], d[i + 2] - bg[2]) < 45) continue;
+    bandL.push(lum(d, i));
+  }
+  bandL.sort((a, b) => a - b);
+  const borderL = bandL.length ? bandL[Math.floor(bandL.length * 0.3)] : 0;
+  const whiteL = Math.max(minL, 165, borderL + 30);
   const zones = { oben: 0, unten: 0, links: 0, rechts: 0, ol: 0, or: 0, ul: 0, ur: 0 };
   const totals = { ...zones };
   const spots = [];
-  const tol = 0.6 * margin * cw;   // look a bit outside the detected outline too
   for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
     const cx = x - mx, cy = y - my;                 // position relative to the card
     const dl = cx, dr = cw - cx, dt = cy, db = ch - cy;
@@ -420,7 +437,7 @@ export function whitening(back, margin = MARGIN) {
     const r = d[i], g = d[i + 1], b = d[i + 2];
     const L = lum(d, i), sat = Math.max(r, g, b) - Math.min(r, g, b);
     const likeTable = bg && Math.hypot(r - bg[0], g - bg[1], b - bg[2]) < 45;
-    if (L >= minL && sat < 70 && !likeTable) { zones[zone]++; spots.push(x, y); }
+    if (L >= whiteL && sat < 0.22 * Math.max(r, g, b) && !likeTable) { zones[zone]++; spots.push(x, y); }
   }
   const frac = {};
   for (const k in zones) frac[k] = totals[k] ? zones[k] / totals[k] : 0;

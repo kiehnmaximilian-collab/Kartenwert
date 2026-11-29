@@ -16,7 +16,7 @@ export function parseSetCode(text) {
     if (!r) continue;
     const num = r[2].split("").map(c => FIX_DIGITS[c] || c).join("");
     if (!/^\d{2,4}$/.test(num)) continue;
-    const code = `${m[1]}-${r[1]}${num}`;
+    const code = `${m[1]}-${fixRegion(r[1])}${num}`;
     if (CODE.test(code)) return code;
   }
   return "";
@@ -24,6 +24,16 @@ export function parseSetCode(text) {
 
 const REGION = { DE: "DE", G: "DE", EN: "EN", E: "EN", FR: "FR", F: "FR", IT: "IT", I: "IT", SP: "ES", S: "ES",
                  PT: "PT", P: "PT", JP: "JP", KR: "KO", "": "EN" };
+
+// Region letters the recognition got slightly wrong ("DF", "OE" -> "DE").
+function fixRegion(reg) {
+  if (!reg || REGION[reg] !== undefined) return reg;
+  if (reg.length !== 2) return reg;
+  for (const k of ["DE", "EN", "FR", "IT", "SP", "PT", "JP", "KR"]) {
+    if ((k[0] === reg[0]) + (k[1] === reg[1]) === 1) return k;
+  }
+  return reg;
+}
 
 export function languageOf(code) {
   const m = (code || "").match(/^[A-Z0-9]+-([A-Z]{0,2})\d/);

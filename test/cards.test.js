@@ -77,3 +77,9 @@ test("passcode and printing from garbled set-code texts", () => {
   assert.equal(bestPrinting(sets, ["nothing"]), null);
   assert.equal(localCode("SD6-EN008", "DE"), "SD6-DE008");
 });
+
+test("misread region letters are corrected", () => {
+  assert.equal(parseSetCode("SD6-DF008"), "SD6-DE008");
+  assert.equal(parseSetCode("SD6-OE008"), "SD6-DE008");
+  assert.equal(parseSetCode("LOB-EM001"), "LOB-EN001");
+});
