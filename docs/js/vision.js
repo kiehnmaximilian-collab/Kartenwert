@@ -378,6 +378,7 @@ export function sharpness(img) {
 export const EDGE_BAND = 0.02;
 export const CORNER = 0.07;
 export const EDGE_SKIP = 0.01;
+export const MISSING_BAND = 0.02;   // look for torn-off pieces this far in
 
 // Distance from a point inside the card to its outline. Card corners are
 // rounded (about 2 mm on 59 mm), so near a corner measure to the arc; with
@@ -391,7 +392,14 @@ function edgeDist(cx, cy, cw, ch) {
   return Math.min(cx, cw - cx, cy, ch - cy);
 }
 
-export function whitening(back, margin = MARGIN) {
+// opts: the back (default) is orange-brown, wear shows as near-white. The
+// front border is dark blue / purple, wear shows as light grey: use
+// FRONT_WEAR there.
+export const BACK_WEAR = { minL: 190, delta: 30, sat: 0.16, skip: EDGE_SKIP };
+// On the dark front border a light rim right at the cut is already wear,
+// so the front is measured from slightly outside the outline.
+export const FRONT_WEAR = { minL: 150, delta: 60, sat: 0.25, skip: -0.006 };
+export function whitening(back, margin = MARGIN, opts = BACK_WEAR) {
   const { width: W, height: Hh, data: d } = back;
   const cw = W / (1 + 2 * margin), ch = Hh / (1 + 2 * margin);     // card size in px
   const mx = margin * cw, my = margin * ch;
@@ -418,7 +426,7 @@ export function whitening(back, margin = MARGIN) {
   // the cut edge of the card (paper thickness, lit from the side) shows as a
   // thin bright line on almost every photo, and the outline can be off by a
   // few pixels: skip the outermost 1 %
-  const skip = EDGE_SKIP * cw;
+  const skip = opts.skip * cw;
   const inBand = (x, y) => {
     const cx = x - mx, cy = y - my, dm = edgeDist(cx, cy, cw, ch);
     return dm <= band && dm >= -tol;
@@ -435,8 +443,9 @@ export function whitening(back, margin = MARGIN) {
   }
   bandL.sort((a, b) => a - b);
   const borderL = bandL.length ? bandL[Math.floor(bandL.length * 0.3)] : 0;
-  const whiteL = Math.max(minL, 190, borderL + 30);
+  const whiteL = opts === BACK_WEAR ? Math.max(minL, opts.minL, borderL + opts.delta) : Math.max(opts.minL, borderL + opts.delta);
   const zones = { oben: 0, unten: 0, links: 0, rechts: 0, ol: 0, or: 0, ul: 0, ur: 0 };
+  const missing = { ...zones }, missSpots = [];
   const totals = { ...zones };
   const spots = [];
   for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
@@ -455,14 +464,20 @@ export function whitening(back, margin = MARGIN) {
     const r = d[i], g = d[i + 1], b = d[i + 2];
     const L = lum(d, i), sat = Math.max(r, g, b) - Math.min(r, g, b);
     const likeTable = bg && Math.hypot(r - bg[0], g - bg[1], b - bg[2]) < 45;
-    if (L >= whiteL && sat < 0.16 * Math.max(r, g, b) && !likeTable) { zones[zone]++; spots.push(x, y); }
+    // table colour clearly inside the outline: a piece of the card is missing
+    if (de >= 0.006 * cw && de <= MISSING_BAND * cw && bg && Math.hypot(r - bg[0], g - bg[1], b - bg[2]) < 30) {
+      missing[zone]++; missSpots.push(x, y);
+    }
+    if (L >= whiteL && sat < opts.sat * Math.max(r, g, b) && !likeTable) { zones[zone]++; spots.push(x, y); }
   }
   const frac = {};
   for (const k in zones) frac[k] = totals[k] ? zones[k] / totals[k] : 0;
   const edgeFrac = (zones.oben + zones.unten + zones.links + zones.rechts) /
     Math.max(1, totals.oben + totals.unten + totals.links + totals.rechts);
   const corners = ["ol", "or", "ul", "ur"].filter(k => frac[k] > 0.004).length;
-  return { frac, edgeFrac, corners, spots, refL, brightBorder: refL > 120 };
+  const miss = {};
+  for (const k in missing) miss[k] = totals[k] ? missing[k] / totals[k] : 0;
+  return { frac, edgeFrac, corners, spots, miss, missSpots, refL, brightBorder: refL > 120 };
 }
 
 // Left/right centring on the front: the artwork box gives strong vertical
@@ -755,4 +770,50 @@ export function detectInFrame(img, rect) {
   const inside = quad && quad.every(([x, y]) => x > cx0 + 3 && y > cy0 + 3 && x < cx1 - 3 && y < cy1 - 3);
   if (inside && plausible(quad, 0.55, 1.45)) return { quad, found: true };
   return { quad: frameQuad, found: false };
+}
+
+// Light specks and scratches on the dark middle of the back: pixels much
+// brighter than their surroundings and nearly colourless (the swirl's own
+// highlights are yellow/orange). Leaves out the KONAMI and Yu-Gi-Oh! logos.
+// Returns {specks: [x, y, ...] (one per blob), count, area}.
+export function surfaceSpecks(back, margin = MARGIN) {
+  const { width: W, height: H, data: d } = back;
+  const cw = W / (1 + 2 * margin), ch = H / (1 + 2 * margin), mx = margin * cw, my = margin * ch;
+  const L = new Float32Array(W * H);
+  for (let p = 0; p < W * H; p++) L[p] = lum(d, p * 4);
+  const I = new Float64Array((W + 1) * (H + 1));
+  for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += L[y * W + x]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + row; } }
+  const r = Math.max(3, Math.round(cw * 0.008));
+  const hit = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = (x - mx) / cw, v = (y - my) / ch;
+    if (u < 0.08 || u > 0.92 || v < 0.06 || v > 0.94) continue;
+    if ((u < 0.42 && v < 0.1) || (u > 0.52 && v > 0.82)) continue;   // logos
+    const x0 = Math.max(0, x - r), x1 = Math.min(W, x + r + 1), y0 = Math.max(0, y - r), y1 = Math.min(H, y + r + 1);
+    const mean = (I[y1 * (W + 1) + x1] - I[y0 * (W + 1) + x1] - I[y1 * (W + 1) + x0] + I[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+    if (mean > 60) continue;
+    const i = (y * W + x) * 4, mxc = Math.max(d[i], d[i + 1], d[i + 2]), mnc = Math.min(d[i], d[i + 1], d[i + 2]);
+    if (L[y * W + x] > Math.max(80, mean + 45) && mxc - mnc < 0.3 * mxc) hit[y * W + x] = 1;
+  }
+  const specks = []; let count = 0, area = 0;
+  const seen = new Uint8Array(W * H), stack = [];
+  for (let p = 0; p < W * H; p++) {
+    if (!hit[p] || seen[p]) continue;
+    let n = 0, sx = 0, sy = 0; stack.push(p); seen[p] = 1;
+    while (stack.length) {
+      const q = stack.pop(), x = q % W, y = (q / W) | 0; n++; sx += x; sy += y;
+      for (const nb of [q - 1, q + 1, q - W, q + W]) if (nb >= 0 && nb < W * H && hit[nb] && !seen[nb]) { seen[nb] = 1; stack.push(nb); }
+    }
+    if (n < 2) continue;
+    count++; area += n; specks.push(Math.round(sx / n), Math.round(sy / n));
+  }
+  // dots lined up along one of the swirl's thin light lines are print, not
+  // damage: drop specks with several others close by
+  const near = 0.03 * cw, keep = [];
+  for (let i = 0; i < specks.length; i += 2) {
+    let n = 0;
+    for (let j = 0; j < specks.length; j += 2) if (j !== i && Math.hypot(specks[i] - specks[j], specks[i + 1] - specks[j + 1]) < near) n++;
+    if (n < 3) keep.push(specks[i], specks[i + 1]);
+  }
+  return { specks: keep, count: keep.length / 2, area: area / (cw * ch) };
 }

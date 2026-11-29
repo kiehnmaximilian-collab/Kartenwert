@@ -1,4 +1,4 @@
-import { detectCard, detectInFrame, refine, crop, warp, rotate180, whitening, centering, sharpness, forOcr, warpRegion, stretchGray, cropCard, makeImage } from "./vision.js";
+import { FRONT_WEAR, MARGIN, surfaceSpecks, detectCard, detectInFrame, refine, crop, warp, rotate180, whitening, centering, sharpness, forOcr, warpRegion, stretchGray, cropCard, makeImage } from "./vision.js";
 import { parseSetCode, languageOf, lookupFuzzy, cardmarketLinks, parsePasscode, lookupByIdFuzzy, bestPrinting, localCode } from "./cards.js";
 import { grade, QUESTIONS } from "./grade.js";
 import * as db from "./store.js";
@@ -274,13 +274,23 @@ async function analyze(job) {
     if (info) Object.assign(card, { setCode: hit.code, name: info.name, setName: info.setName, rarities: info.rarities, rarity: info.rarities[0] || "", image: info.image });
     else warnings.push("Die Kartendatenbank war nicht erreichbar oder kennt den Code nicht. Trag Name und Set unten selbst ein.");
   } else if (!done) warnings.push("Den Set-Code konnte ich nicht lesen. Bitte unten eintragen, er steht rechts unter dem Bild.");
-  result({ front, back, whitening: wh, centering: cen, card, answers: {}, warnings, time: Date.now() });
+  const whFront = whitening(front, MARGIN, FRONT_WEAR);
+  whFront.miss = null; whFront.missSpots = [];        // too unreliable on the dark front border
+  const sp = surfaceSpecks(back);
+  wh.specks = sp.specks; wh.speckCount = sp.count;
+  result({ front, back, whitening: wh, frontWear: whFront, centering: cen, card, answers: {}, warnings, time: Date.now() });
 }
 
-function markSpots(back, wh) {
-  const c = toCanvas(back), ctx = c.getContext("2d");
-  ctx.fillStyle = "rgba(255,40,40,.9)";
-  for (let i = 0; i < wh.spots.length; i += 2) ctx.fillRect(wh.spots[i] - 1, wh.spots[i + 1] - 1, 3, 3);
+function markSpots(img, wh) {
+  const c = toCanvas(img), ctx = c.getContext("2d");
+  const dots = (arr, colour) => { ctx.fillStyle = colour; for (let i = 0; i < arr.length; i += 2) ctx.fillRect(arr[i] - 1, arr[i + 1] - 1, 3, 3); };
+  dots(wh.spots, "rgba(255,40,40,.9)");                    // worn, white
+  if (wh.missSpots) dots(wh.missSpots, "rgba(255,0,255,.9)");   // piece missing
+  if (wh.specks) {                                          // scratches / specks: rings, easy to spot
+    ctx.strokeStyle = "rgba(255,220,0,.95)"; ctx.lineWidth = Math.max(2, img.width / 300);
+    const rad = img.width / 60;
+    for (let i = 0; i < wh.specks.length; i += 2) { ctx.beginPath(); ctx.arc(wh.specks[i], wh.specks[i + 1], rad, 0, 7); ctx.stroke(); }
+  }
   return c;
 }
 
@@ -299,7 +309,7 @@ function result(r) {
     ${r.warnings.map(w => `<p class="warn">${esc(w)}</p>`).join("")}
     <div class="box">
       <div class="pair"><canvas id="cf"></canvas><canvas id="cb"></canvas></div>
-      <p class="sub">Rot markiert: weiße Stellen an Kanten und Ecken der Rückseite.${r.centering.sure ? ` Zentrierung links/rechts: ${esc(r.centering.ratio)}.` : ""}</p>
+      <p class="sub">Rot: abgenutzte, helle Stellen an Kanten und Ecken. Pink: Stück fehlt. Gelb: mögliche Kratzer oder Flecken (zum Selbst-Ansehen, zählt nicht in die Note).${r.centering.sure ? ` Zentrierung links/rechts: ${esc(r.centering.ratio)}.` : ""}</p>
     </div>
     <div class="box">
       <h2>Karte</h2>
@@ -319,7 +329,8 @@ function result(r) {
         `<label><input type="radio" name="${q.id}" value="${v}"${(r.answers[q.id] || q.options[0][0]) === v ? " checked" : ""}><span>${esc(t)}</span></label>`).join("")}</div></div>`).join("")}</form>
     </div>
     <div class="box" id="res"></div>`;
-  toCanvas(r.front, app.querySelector("#cf"));
+  if (r.frontWear) { const mf = markSpots(r.front, r.frontWear), cf = app.querySelector("#cf"); cf.width = mf.width; cf.height = mf.height; cf.getContext("2d").drawImage(mf, 0, 0); }
+  else toCanvas(r.front, app.querySelector("#cf"));
   const cb = app.querySelector("#cb"), marked = markSpots(r.back, r.whitening);
   cb.width = marked.width; cb.height = marked.height; cb.getContext("2d").drawImage(marked, 0, 0);
 
@@ -330,7 +341,7 @@ function result(r) {
   };
   const render = () => {
     readForms();
-    const g = grade({ whitening: r.whitening, centering: r.centering }, r.answers);
+    const g = grade({ whitening: r.whitening, front: r.frontWear, centering: r.centering }, r.answers);
     r.grade = g;
     const links = cardmarketLinks({ ...r.card, condition: g.condition });
     app.querySelector("#res").innerHTML = `
@@ -351,7 +362,7 @@ function result(r) {
         id: r.id || String(r.time), time: r.time, name: r.card.name, setCode: r.card.setCode, setName: r.card.setName,
         rarity: r.card.rarity, rarities: r.card.rarities, language: r.card.language, firstEd: r.card.firstEd,
         condition: g.condition, reasons: g.reasons, answers: r.answers, centering: r.centering,
-        whitening: { frac: r.whitening.frac }, price: isNaN(p) ? null : p,
+        whitening: { frac: r.whitening.frac, miss: r.whitening.miss, speckCount: r.whitening.speckCount }, frontWear: r.frontWear ? { frac: r.frontWear.frac } : null, price: isNaN(p) ? null : p,
         thumbFront: r.thumbFront || thumb(r.front), thumbBack: r.thumbBack || thumb(markSpots(r.back, r.whitening).getContext("2d").getImageData(0, 0, r.back.width, r.back.height)),
       };
       await db.put(rec);

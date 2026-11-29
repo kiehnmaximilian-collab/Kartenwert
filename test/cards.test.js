@@ -101,3 +101,10 @@ test("calibration cards from Max", () => {
   assert.equal(grade({ whitening: W({ rechts: 0.097, or: 0.583, ol: 0.27, ul: 0.22, ur: 0.16 }) }, clean).condition, "GD");  // Feierliches Urteil
   assert.equal(grade({ whitening: W({ unten: 0.006, ur: 0.822, ol: 0.15 }) }, clean).condition, "PO");                       // Riesen-Trunade
 });
+
+test("torn corner and front wear count", () => {
+  const miss = { oben: 0, unten: 0, links: 0, rechts: 0, ol: 0, or: 0, ul: 0.031, ur: 0.065 };
+  assert.equal(grade({ whitening: { ...W(), miss } }, clean).condition, "PO");
+  const front = W({ unten: 0.078, links: 0.2, ur: 0.336 });
+  assert.equal(grade({ whitening: W(), front }, clean).condition, "GD");
+});
