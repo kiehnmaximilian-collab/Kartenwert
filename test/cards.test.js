@@ -44,8 +44,8 @@ const clean = { knick: "nein", biegung: "nein", kratzer: "keine", schaden: "nein
 test("grading", () => {
   assert.equal(grade({ whitening: W() }, clean).condition, "MT");
   assert.equal(grade({ whitening: W({ oben: 0.004 }) }, clean).condition, "NM");
-  assert.equal(grade({ whitening: W({ ul: 0.03 }) }, clean).condition, "EX");
-  assert.equal(grade({ whitening: W({ ol: 0.02, or: 0.02, ul: 0.02 }) }, clean).condition, "GD");
+  assert.equal(grade({ whitening: W({ ul: 0.1 }) }, clean).condition, "EX");
+  assert.equal(grade({ whitening: W({ ol: 0.05, or: 0.05, ul: 0.05 }) }, clean).condition, "GD");
   assert.equal(grade({ whitening: W() }, { ...clean, kratzer: "wenige" }).condition, "EX");
   assert.equal(grade({ whitening: W() }, { ...clean, knick: "leicht" }).condition, "LP");
   assert.equal(grade({ whitening: W() }, { ...clean, schaden: "ja" }).condition, "PO");

@@ -377,6 +377,7 @@ export function sharpness(img) {
 // the detected outline is a little too small). Corners are measured apart.
 export const EDGE_BAND = 0.02;
 export const CORNER = 0.07;
+export const EDGE_SKIP = 0.01;
 
 export function whitening(back, margin = MARGIN) {
   const { width: W, height: Hh, data: d } = back;
@@ -401,7 +402,11 @@ export function whitening(back, margin = MARGIN) {
     const i = (y * W + x) * 4; bgR.push(d[i]); bgG.push(d[i + 1]); bgB.push(d[i + 2]);
   }
   const bg = bgR.length ? [median(bgR), median(bgG), median(bgB)] : null;
-  const tol = 0.6 * margin * cw;   // look a bit outside the detected outline too
+  const tol = 0.6 * margin * cw;   // look a bit outside the detected outline too (band reference)
+  // the cut edge of the card (paper thickness, lit from the side) shows as a
+  // thin bright line on almost every photo, and the outline can be off by a
+  // few pixels: skip the outermost 1 %
+  const skip = EDGE_SKIP * cw;
   const inBand = (x, y) => {
     const cx = x - mx, cy = y - my, dm = Math.min(cx, cw - cx, cy, ch - cy);
     return dm <= band && dm >= -tol;
@@ -418,7 +423,7 @@ export function whitening(back, margin = MARGIN) {
   }
   bandL.sort((a, b) => a - b);
   const borderL = bandL.length ? bandL[Math.floor(bandL.length * 0.3)] : 0;
-  const whiteL = Math.max(minL, 165, borderL + 30);
+  const whiteL = Math.max(minL, 190, borderL + 30);
   const zones = { oben: 0, unten: 0, links: 0, rechts: 0, ol: 0, or: 0, ul: 0, ur: 0 };
   const totals = { ...zones };
   const spots = [];
@@ -426,7 +431,7 @@ export function whitening(back, margin = MARGIN) {
     const cx = x - mx, cy = y - my;                 // position relative to the card
     const dl = cx, dr = cw - cx, dt = cy, db = ch - cy;
     const dmin = Math.min(dl, dr, dt, db);
-    if (dmin > band || dmin < -tol) continue;
+    if (dmin > band || dmin < skip) continue;
     let zone;
     const nearL = dl < cor, nearR = dr < cor, nearT = dt < cor, nearB = db < cor;
     if (nearT && nearL) zone = "ol"; else if (nearT && nearR) zone = "or";
@@ -437,7 +442,7 @@ export function whitening(back, margin = MARGIN) {
     const r = d[i], g = d[i + 1], b = d[i + 2];
     const L = lum(d, i), sat = Math.max(r, g, b) - Math.min(r, g, b);
     const likeTable = bg && Math.hypot(r - bg[0], g - bg[1], b - bg[2]) < 45;
-    if (L >= whiteL && sat < 0.22 * Math.max(r, g, b) && !likeTable) { zones[zone]++; spots.push(x, y); }
+    if (L >= whiteL && sat < 0.16 * Math.max(r, g, b) && !likeTable) { zones[zone]++; spots.push(x, y); }
   }
   const frac = {};
   for (const k in zones) frac[k] = totals[k] ? zones[k] / totals[k] : 0;
@@ -630,7 +635,71 @@ export function refine(img, q) {
   if (!f) return q;
   const fine = f.map(([x, y]) => [x + x0, y + y0]);
   const tol = 0.03 * Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-  return fine.every((p, i) => dist(p, q[i]) < tol) && edgeSupport(img, fine) >= edgeSupport(img, q) ? fine : q;
+  const out = fine.every((p, i) => dist(p, q[i]) < tol) && edgeSupport(img, fine) >= edgeSupport(img, q) ? fine : q;
+  return snapToTable(img, out);
+}
+
+// Final touch at full resolution: walk from the table towards the card
+// across each side and put the side exactly where the table colour ends.
+// Includes a bright cut edge in the card, so it is not taken for the table.
+export function snapToTable(img, q) {
+  const { width: w, height: h, data: d } = img;
+  const cx = q.reduce((s, p) => s + p[0], 0) / 4, cy = q.reduce((s, p) => s + p[1], 0) / 4;
+  const cw = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2;
+  const px = (x, y) => { const i = (Math.round(y) * w + Math.round(x)) * 4; return [d[i], d[i + 1], d[i + 2]]; };
+  const inside = (x, y) => x >= 0 && y >= 0 && x < w - 1 && y < h - 1;
+  const lines = [];
+  for (let s = 0; s < 4; s++) {
+    const a = q[s], b = q[(s + 1) % 4];
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    let nx = -dy / len, ny = dx / len;
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    if ((mx - cx) * nx + (my - cy) * ny < 0) { nx = -nx; ny = -ny; }   // outward
+    const far = Math.max(6, 0.02 * cw), steps = Math.round(2 * far);
+    // profile from the table inwards; the edge is the first strong colour
+    // step (gentle shading on the table is no step; the card's own border
+    // lines come later)
+    const pts = [];
+    for (let k = 0; k < 80; k++) {
+      const t = 0.08 + 0.84 * k / 79, bx = a[0] + dx * t, by = a[1] + dy * t;
+      const cols = [];
+      for (let j = 0; j <= steps; j++) {
+        const o = far - j, x = bx + nx * o, y = by + ny * o;
+        if (!inside(x, y)) { cols.length = 0; break; }
+        cols.push(px(x, y));
+      }
+      if (cols.length < 5) continue;
+      const g = cols.map((_, j) => j < 2 || j > cols.length - 3 ? 0 :
+        Math.hypot(cols[j + 2][0] - cols[j - 2][0], cols[j + 2][1] - cols[j - 2][1], cols[j + 2][2] - cols[j - 2][2]));
+      const gmax = Math.max(...g);
+      if (gmax < 30) continue;
+      const j = g.findIndex(v => v >= 0.5 * gmax);
+      // the step itself: walk to the local maximum
+      let jj = j; while (jj + 1 < g.length && g[jj + 1] > g[jj]) jj++;
+      const o = far - jj;
+      pts.push([bx + nx * o, by + ny * o]);
+    }
+    if (pts.length < 40) return q;
+    const fit = ps => {
+      const mx2 = ps.reduce((u, p) => u + p[0], 0) / ps.length, my2 = ps.reduce((u, p) => u + p[1], 0) / ps.length;
+      let sxx = 0, syy = 0, sxy = 0;
+      for (const [x, y] of ps) { sxx += (x - mx2) ** 2; syy += (y - my2) ** 2; sxy += (x - mx2) * (y - my2); }
+      const th = 0.5 * Math.atan2(2 * sxy, sxx - syy), t = th * 180 / Math.PI + 90;
+      return { t, r: mx2 * Math.cos(t * Math.PI / 180) + my2 * Math.sin(t * Math.PI / 180) };
+    };
+    let L = fit(pts);
+    for (let it = 0; it < 2; it++) {
+      const res = pts.map(([x, y]) => Math.abs(x * Math.cos(L.t * Math.PI / 180) + y * Math.sin(L.t * Math.PI / 180) - L.r));
+      const lim = Math.max(1.5, 2 * median(res));
+      const keep = pts.filter((_, i) => res[i] <= lim);
+      if (keep.length < 30) return q;
+      L = fit(keep);
+    }
+    lines.push(L);
+  }
+  const out = [0, 1, 2, 3].map(i => meetLines(lines[(i + 3) % 4], lines[i]));
+  if (out.some((p, i) => !p || dist(p, q[i]) > 0.03 * cw)) return q;
+  return out;
 }
 
 // The user placed the card inside a frame on screen. rect = [x0, y0, x1, y1]

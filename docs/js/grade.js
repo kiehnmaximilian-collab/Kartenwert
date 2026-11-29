@@ -1,14 +1,16 @@
 // Measurements + answers -> Cardmarket condition, with the reasons.
 import { CONDITIONS } from "./cards.js";
 
-// Limits for the share of white pixels on the back's outer edge.
-// First guesses; to be tuned with cards whose condition is known.
+// Limits for the share of white pixels on the back's outer edge (measured
+// from 1 % to 2 % of the card width inwards). Calibrated 2026-11-29 on a
+// real photo: whole left edge visibly white ~10 %, white corner ~70 %,
+// overall about "Good". Still to be refined with more cards.
 export const LIMITS = {
   edge: [            // worst single edge (top/bottom/left/right)
-    [0.001, "MT"], [0.006, "NM"], [0.025, "EX"], [0.06, "GD"], [0.12, "LP"], [0.25, "PL"],
+    [0.002, "MT"], [0.008, "NM"], [0.04, "EX"], [0.15, "GD"], [0.3, "LP"], [0.5, "PL"],
   ],
   corner: [          // worst single corner
-    [0.002, "MT"], [0.012, "NM"], [0.04, "EX"], [0.10, "GD"], [0.2, "LP"], [0.35, "PL"],
+    [0.005, "MT"], [0.03, "NM"], [0.15, "EX"], [0.75, "GD"], [0.9, "LP"], [0.97, "PL"],
   ],
 };
 

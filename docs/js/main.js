@@ -282,7 +282,7 @@ async function readCode(src, quad) {
   for (const [q, flipped] of [[quad, false], [[quad[2], quad[3], quad[0], quad[1]], true]]) {
     await w.setParameters({ tessedit_char_whitelist: "0123456789", tessedit_pageseg_mode: "7" });
     for (const bias of [0.3, 0.15, 0.45]) {
-      const pc = parsePasscode(await run(q, [0.02, 0.95, 0.4, 1.0], bias));
+      const pc = parsePasscode(await run(q, [-0.02, 0.94, 0.42, 1.01], bias));
       if (pc) { out.passcode = pc; break; }
     }
     await w.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-", tessedit_pageseg_mode: "7" });
