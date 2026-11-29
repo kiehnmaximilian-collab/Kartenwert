@@ -76,7 +76,7 @@ function capture(side, job) {
   app.innerHTML = `
     <div class="box" id="pick">
       <h2>${side === "front" ? "1" : "2"}. ${name} fotografieren</h2>
-      <p class="sub">${side === "back" ? "Die Rückseite ist wichtig: Weiße Stellen an den braunen Kanten zeigen, wie viel die Karte gespielt wurde." : "Lege die Karte so in den Rahmen, dass der Set-Code unter dem Bild scharf ist."}</p>
+      <p class="sub">${side === "back" ? "Die Rückseite ist wichtig: Weiße Stellen an den braunen Kanten zeigen, wie viel die Karte gespielt wurde." : "Achte darauf, dass der Set-Code unter dem Bild scharf zu sehen ist."}</p>
       <label class="btn wide"><input type="file" accept="image/*" capture="environment" hidden id="file">Foto mit der Kamera-App</label>
       <p class="sub">Die Kamera-App deines Handys stellt am besten scharf. Danach markierst du die Karte im Foto.</p>
       <label class="btn sec wide"><input type="file" accept="image/*" hidden id="file2">Foto aus der Galerie</label>
