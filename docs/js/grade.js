@@ -3,7 +3,8 @@ import { CONDITIONS } from "./cards.js";
 
 // Limits for the share of white pixels on the back's outer edge (measured
 // from 1 % to 2 % of the card width inwards). Calibrated 2026-11-29 with
-// Max's cards: Chaos-Magier GD (edge 11 %, corner 64 %), Feierliches Urteil
+// Max's cards (Jinzo EX: edge 5.6 %, corner 72 %, the pale rim of new backs).
+// Chaos-Magier GD (edge 11 %, corner 64 %), Feierliches Urteil
 // GD (edge 10 %, corner 58 %), Riesen-Trunade PO (torn corner 82 %).
 export const LIMITS = {
   // front (dark border, light wear): calibrated on the same cards
@@ -11,17 +12,20 @@ export const LIMITS = {
     [0.005, "MT"], [0.02, "NM"], [0.05, "EX"], [0.15, "GD"], [0.3, "LP"], [0.5, "PL"],
   ],
   frontCorner: [
-    [0.01, "MT"], [0.04, "NM"], [0.1, "EX"], [0.35, "GD"], [0.5, "LP"], [0.7, "PL"],
+    [0.01, "MT"], [0.04, "NM"], [0.15, "EX"], [0.35, "GD"], [0.5, "LP"], [0.7, "PL"],
   ],
   edge: [            // worst single edge (top/bottom/left/right)
-    [0.002, "MT"], [0.008, "NM"], [0.04, "EX"], [0.15, "GD"], [0.3, "LP"], [0.5, "PL"],
+    [0.002, "MT"], [0.008, "NM"], [0.06, "EX"], [0.15, "GD"], [0.3, "LP"], [0.5, "PL"],
   ],
   corner: [          // worst single corner
-    [0.005, "MT"], [0.03, "NM"], [0.15, "EX"], [0.75, "GD"], [0.78, "LP"], [0.8, "PL"],
+    [0.005, "MT"], [0.03, "NM"], [0.75, "EX"], [0.78, "GD"], [0.8, "LP"], [0.82, "PL"],
   ],
 };
 
 // share of a zone where the table shows through inside the card outline
+// a corner counts as worn above this share (for the several-corners rule)
+export const WORN = 0.3;
+
 export const MISSING = { pl: 0.012, po: 0.025 };
 
 const worse = (a, b) => (CONDITIONS.indexOf(a) > CONDITIONS.indexOf(b) ? a : b);
@@ -67,7 +71,7 @@ export function grade(m, answers, limits = LIMITS) {
       else if (mi[wm] > MISSING.pl) add("PL", `Kleines Stück fehlt evtl.: ${ZONE_NAMES[wm]}`);
     }
     // Several worn corners point to more play than one bad spot.
-    const worn = corners.filter(k => f[k] > limits.corner[1][0]).length;
+    const worn = corners.filter(k => f[k] > WORN).length;
     if (worn >= 3) add("GD", `${worn} Ecken abgenutzt`);
     else if (worn === 2) add("EX", "2 Ecken abgenutzt");
   } else {
