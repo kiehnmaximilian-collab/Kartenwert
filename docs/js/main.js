@@ -188,7 +188,7 @@ async function readCode(src, quad) {
   for (const [q, flipped] of [[quad, false], [[quad[2], quad[3], quad[0], quad[1]], true]]) {
     await w.setParameters({ tessedit_char_whitelist: "0123456789", tessedit_pageseg_mode: "7" });
     for (const bias of [0.3, 0.15, 0.45]) {
-      const pc = parsePasscode(await run(q, [-0.02, 0.94, 0.42, 1.01], bias));
+      const pc = parsePasscode(await run(q, bias === 0.15 ? [-0.02, 0.94, 0.3, 1.01] : [-0.02, 0.94, 0.42, 1.01], bias));
       if (pc) { out.passcode = pc; break; }
     }
     await w.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-", tessedit_pageseg_mode: "7" });
@@ -207,7 +207,9 @@ async function readCode(src, quad) {
       out.flipped = flipped;
       // "1. Auflage" / "1st Edition" left under the artwork
       await w.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789. " });
-      const ed = await run(q, [0.03, 0.69, 0.5, 0.79], 0.15).catch(() => "");
+      // older cards: under the artwork on the left; newer: bottom left after the number
+      const ed = (await run(q, [0.03, 0.69, 0.5, 0.79], 0.15).catch(() => "")) + " " +
+                 (await run(q, [0.12, 0.94, 0.6, 1.01], 0.15).catch(() => ""));
       out.firstEd = /auf|lage|edit|1st/i.test(ed);
       return out;
     }

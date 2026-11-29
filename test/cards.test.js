@@ -83,3 +83,8 @@ test("misread region letters are corrected", () => {
   assert.equal(parseSetCode("SD6-OE008"), "SD6-DE008");
   assert.equal(parseSetCode("LOB-EM001"), "LOB-EN001");
 });
+
+test("passcode followed by edition text", () => {
+  assert.equal(parsePasscode("803445691\n"), "80344569");
+  assert.equal(parsePasscode("80344569 1"), "80344569");
+});

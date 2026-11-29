@@ -126,8 +126,10 @@ export async function lookupFuzzy(code, get = fetch, maxTries = 14) {
 // ---- Passcode (8 digits bottom left) ----
 
 export function parsePasscode(text) {
-  const m = (text || "").replace(/[^0-9]/g, " ").match(/\b\d{8}\b/);
-  return m ? m[0] : "";
+  // newer cards print "80344569 1. Auflage" on one line, so the digits may
+  // run on ("803445691"): take the first 8 of a run of 8 or more
+  const m = (text || "").replace(/[^0-9]/g, " ").match(/\d{8,10}/);
+  return m ? m[0].slice(0, 8) : "";
 }
 
 // {name, image, sets:[{code, setName, rarity}]} or null
